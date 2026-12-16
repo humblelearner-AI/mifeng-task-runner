@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local runtime config and logs
+config.toml
+*.local.toml
+.env
+logs/
+*.log
+screenshots/
+screens/
+captures/
+capture_*.jsonl
+flows*.jsonl
+*.jsonl
+*.pcap
+*.pcapng
+*.mitm
+*.har
+
+# Proxy, certificates and device material
+*.pem
+*.key
+*.p12
+*.pfx
+*.cer
+*.der
+*.mobileconfig
+mitmproxy-ca*
+trusted-certs/
+private-keys/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

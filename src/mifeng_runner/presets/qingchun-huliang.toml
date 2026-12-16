@@ -1,0 +1,244 @@
+# UI preset for 网易小蜜蜂 / 青春护粮安 共赴好食光
+# Tested against 网易小蜜蜂 2.84.0 (995) on iPhone15,4 / iOS 27.2.1, zh-CN UI.
+# Selectors are Chinese accessibility names. App upgrades can change them.
+
+[meta]
+name = "qingchun-huliang"
+title = "青春护粮安 共赴好食光"
+activity_id = "TaskActivity-94dd095d9981"
+goal_points = 40
+verified_app_version = "2.84.0"
+verified_ios = "27.2.1"
+language = "zh-CN"
+notes = "活动复用小蜜蜂主账号登录态，没有独立登录页；学生认证由用户手动完成。"
+
+[tasks.join_club]
+name = "加入“光盘节粮行动”社团"
+action_text = "去加入"
+points = 2
+kind = "one_time"
+confirm = true
+summary = "加入社团并进入社团群聊。会在群里显示你的昵称。"
+
+[[tasks.join_club.steps]]
+action = "tap"
+selector = "去加入"
+using = "name"
+
+[[tasks.join_club.steps]]
+action = "sleep"
+seconds = 2
+
+[[tasks.join_club.steps]]
+action = "tap"
+selector = "加入社团"
+using = "name"
+
+[[tasks.join_club.steps]]
+action = "sleep"
+seconds = 2
+
+[[tasks.join_club.steps]]
+action = "tap"
+selector = "//XCUIElementTypeButton[@name='加入群聊']"
+using = "xpath"
+
+[[tasks.join_club.steps]]
+action = "sleep"
+seconds = 4
+
+[[tasks.join_club.steps]]
+action = "back_to_activity"
+
+[tasks.watch_video]
+name = "观看学习视频笔记"
+action_text = "去观看"
+points = 5
+kind = "one_time"
+confirm = false
+summary = "打开“小光”的学习视频并等待播放结束。不同网络与视频版本下时长会有差异。"
+
+[[tasks.watch_video.steps]]
+action = "tap"
+selector = "去观看"
+using = "name"
+
+[[tasks.watch_video.steps]]
+action = "sleep"
+seconds = 3
+
+[[tasks.watch_video.steps]]
+action = "wait_text"
+text = "节粮微课堂"
+timeout = 15
+
+[[tasks.watch_video.steps]]
+action = "tap"
+selector = "节粮微课堂，看一碗饭的学问多少"
+using = "name"
+
+[[tasks.watch_video.steps]]
+action = "sleep"
+seconds = 60
+
+[[tasks.watch_video.steps]]
+action = "back_to_activity"
+
+[tasks.chat]
+name = "和龙虾聊聊，记录今日饮食"
+action_text = "去聊天"
+points = 3
+kind = "daily"
+confirm = true
+summary = "向 AI 发送一餐描述，等它记录饮食。发送内容会成为聊天记录的一部分。"
+
+[[tasks.chat.steps]]
+action = "tap"
+selector = "去聊天"
+using = "name"
+
+[[tasks.chat.steps]]
+action = "sleep"
+seconds = 3
+
+[[tasks.chat.steps]]
+action = "wait_text"
+text = "发消息"
+timeout = 10
+
+[[tasks.chat.steps]]
+action = "tap"
+selector = "发消息"
+using = "name"
+
+[[tasks.chat.steps]]
+action = "sleep"
+seconds = 1
+
+[[tasks.chat.steps]]
+action = "type"
+text = "${chat_text}"
+
+[[tasks.chat.steps]]
+action = "sleep"
+seconds = 1
+
+[[tasks.chat.steps]]
+action = "tap"
+selector = "Send"
+using = "name"
+
+[[tasks.chat.steps]]
+action = "sleep"
+seconds = 18
+
+[tasks.publish_note]
+name = "在社团发布一篇节粮爱粮笔记"
+action_text = "去发布"
+points = 3
+kind = "daily"
+confirm = true
+summary = "生成一张文字卡片并发布到社团。发布内容是公开可见的。"
+
+[[tasks.publish_note.steps]]
+action = "tap"
+selector = "去发布"
+using = "name"
+
+[[tasks.publish_note.steps]]
+action = "sleep"
+seconds = 3
+
+[[tasks.publish_note.steps]]
+action = "tap"
+selector = "发社团笔记"
+using = "name"
+
+[[tasks.publish_note.steps]]
+action = "sleep"
+seconds = 2
+
+[[tasks.publish_note.steps]]
+action = "tap"
+selector = "写文字"
+using = "name"
+
+[[tasks.publish_note.steps]]
+action = "sleep"
+seconds = 3
+
+[[tasks.publish_note.steps]]
+action = "tap"
+selector = "写想法"
+using = "name"
+
+[[tasks.publish_note.steps]]
+action = "sleep"
+seconds = 2
+
+[[tasks.publish_note.steps]]
+action = "type"
+text = "${note_text}"
+
+[[tasks.publish_note.steps]]
+action = "sleep"
+seconds = 1
+
+[[tasks.publish_note.steps]]
+action = "tap"
+selector = "完成"
+using = "name"
+
+[[tasks.publish_note.steps]]
+action = "sleep"
+seconds = 2
+
+[[tasks.publish_note.steps]]
+action = "tap"
+selector = "生成"
+using = "name"
+
+[[tasks.publish_note.steps]]
+action = "sleep"
+seconds = 3
+
+[[tasks.publish_note.steps]]
+action = "wait_text"
+text = "确定"
+timeout = 20
+
+[[tasks.publish_note.steps]]
+action = "tap"
+selector = "确定"
+using = "name"
+
+[[tasks.publish_note.steps]]
+action = "sleep"
+seconds = 3
+
+[[tasks.publish_note.steps]]
+action = "tap"
+selector = "publish_trends_bottom_publish_button"
+using = "name"
+
+[[tasks.publish_note.steps]]
+action = "sleep"
+seconds = 6
+
+[[tasks.publish_note.steps]]
+action = "back_to_activity"
+
+[tasks.student_auth]
+name = "完成学生认证"
+action_text = "去认证"
+points = 3
+kind = "manual"
+manual = true
+confirm = false
+summary = "需要填写学校并上传学生卡/学生证照片，或走学信网学籍认证；留给你手动完成。"
+manual_steps = [
+  "打开活动页，点“去认证”。",
+  "选择“在校生认证”，填写学校并选择匹配项。",
+  "上传在校学生卡或学生证照片，或走底部的“学信网学籍认证”。",
+  "提交后等待审核；审核通过后积分到账。",
+]
