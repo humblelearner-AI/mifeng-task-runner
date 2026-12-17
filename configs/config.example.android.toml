@@ -1,0 +1,33 @@
+# Copy this file to config.toml for Windows / 应用宝 (Tencent Androws).
+# Keep config.toml local.
+
+platform = "android"
+
+[device]
+serial = "auto"
+package = "com.netease.community"
+adb_path = "adb"
+display_id = "auto"
+adb_timeout = 60.0
+auto_focus = true
+androws_launcher = "auto"
+androws_from = "2"
+screen_width = 0
+screen_height = 0
+helper_dex = "auto"
+
+[activity]
+preset = "qingchun-huliang-android"
+activity_id = "TaskActivity-94dd095d9981"
+
+[content]
+note_text = "节粮爱粮，从我做起。今天也把饭吃干净了，减少浪费，珍惜每一粒粮食。#光盘节粮行动"
+chat_text = "早餐吃了2个鸡蛋、一杯牛奶和一个馒头，请帮我记录到今日饮食，估算一下热量。"
+
+[run]
+settle_seconds = 2.0
+return_attempts = 8
+scroll_swipes = 6
+daily_tasks = ["publish_note", "chat"]
+one_time_tasks = ["join_club", "watch_video"]
+manual_tasks = ["student_auth"]

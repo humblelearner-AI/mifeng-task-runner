@@ -1,6 +1,6 @@
 # 给 AI Agent 的使用说明
 
-本项目把 iPhone 界面操作封装成稳定的 CLI，并提供机器可读的 JSON 输出。具备本地命令执行能力的 AI agent 可以按下面的顺序使用。
+本项目把 iPhone WDA 和 Windows/应用宝 Android 界面操作封装成稳定的 CLI，并提供机器可读的 JSON 输出。具备本地命令执行能力的 AI agent 可以按下面的顺序使用。
 
 ## 1. 读取项目
 
@@ -14,24 +14,28 @@
 mifeng-runner doctor --json
 ```
 
-解析 JSON 的 `ok` 和 `checks`：
+解析 JSON 的 `ok`、`platform` 和 `checks`：
 
-- `python>=3.11`、`pymobiledevice3`、`iphone-connected`、`wda`、`app` 为必需项。
-- `activity-page` 是可选检查；为 false 时，请用户在手机上打开青春护粮活动页。
+- iPhone：`python>=3.11`、`pymobiledevice3`、`iphone-connected`、`wda`、`app` 为必需项。
+- Windows/应用宝：`python>=3.11`、`adb`、`android-device`、`app`、`virtual-display`、`clipboard-bridge` 为必需项。
+- `activity-page` 是可选检查；为 false 时，请用户在对应设备上打开青春护粮活动页。Android 必须保持应用窗口在前台。
 
-如果失败，参考 [environment.md](environment.md) 提示用户完成 USB 信任、开发者模式或 WDA 启动。
+如果失败，参考 [environment.md](environment.md) 完成 USB 信任、开发者模式、WDA 启动，或检查应用宝、ADB、虚拟显示和应用版本。
 
 ## 3. 初始化配置
 
 ```powershell
-mifeng-runner init --json
+mifeng-runner init --platform auto --json
+# 或明确指定：
+mifeng-runner init --platform android --json
+mifeng-runner init --platform ios --json
 ```
 
-生成的 `config.toml` 包含 UDID、WDA 端口和示例文案。多设备时让用户确认 UDID。
+生成的 `config.toml` 包含平台、设备 ID/serial 和示例文案。多设备时让用户确认对应设备。Android 需要 App **2.87.0 或更新**。
 
 ## 4. 读取状态
 
-用户将手机停在活动页后：
+用户将设备停在活动页后（Android 需要保持应用宝里的小蜜蜂窗口在前台）：
 
 ```powershell
 mifeng-runner status --json
@@ -69,7 +73,7 @@ mifeng-runner run chat --yes --json
 mifeng-runner daily --yes --json
 ```
 
-`daily` 先发笔记再聊天；聊天结束后页面停在聊天页。第二天需要用户重新打开活动页。
+`daily` 先发笔记再聊天。iPhone preset 的聊天结束后页面停在聊天页，第二天需要用户重新打开活动页；Android preset 会在每个任务后回到活动页。每次运行前都用 `status --json` 确认活动页和积分，不要假设页面状态。
 
 ## 7. 学生认证
 
@@ -89,6 +93,6 @@ mifeng-runner plan --score 13 --auth pending --json
 
 ## 9. MCP 与纯 HTTP
 
-v0.1.0 的集成接口是 CLI + JSON + SKILL.md。具备 shell 工具或可以运行本地命令的 AI agent 可以直接使用。支持 MCP 的客户端可以把 `mifeng-runner` CLI 包装成 MCP 工具；仓库暂未附带 MCP server。
+v0.2.0 的集成接口是 CLI + JSON + SKILL.md。具备 shell 工具或可以运行本地命令的 AI agent 可以直接使用。支持 MCP 的客户端可以把 `mifeng-runner` CLI 包装成 MCP 工具；仓库暂未附带 MCP server。
 
-抓包研究笔记中的 HTTP 接口请求体存在加密，请求头存在签名。它们没有进入 v0.1.0 的执行路径，避免把不稳定的协议细节误当成可调用 API。
+两条设备路线都使用 UI 自动化。抓包研究笔记中的 HTTP 接口请求体存在加密，请求头存在签名；它们没有进入 v0.1.0/v0.2.0 的执行路径，避免把不稳定的协议细节误当成可调用 API。

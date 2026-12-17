@@ -2,7 +2,19 @@
 
 ## 1. 已验证环境
 
-2026-12-16 的实测环境：
+2026-12-17 的 Windows / 应用宝实测环境：
+
+| 组件 | 版本/形态 |
+|---|---|
+| 电脑 | Windows 11，Python 3.12.10 |
+| Android 运行时 | 应用宝电脑版（Tencent Androws），Android 13 / SDK 33 |
+| ADB | Android Debug Bridge 1.0.41（scrcpy 附带），设备 `127.0.0.1:5555` |
+| 网易小蜜蜂 | Android 2.87.0；从 2.31.0 覆盖升级 |
+| 虚拟显示 | 758×1348，活动页所在显示由窗口状态自动发现 |
+| 文本输入 | adb shell + IClipboard 剪贴板桥 + KEYCODE_PASTE |
+| 验证结果 | 聊天 +3、社团蜂巢笔记 +3，活动页 16 → 22 |
+
+2026-12-16 的 iPhone 实测环境：
 
 | 组件 | 版本/形态 |
 |---|---|
@@ -24,7 +36,7 @@
 | macOS | 代码路径预期可用 | 需要可用的 usbmuxd/WDA；未在本次实测 |
 | Linux | 代码路径预期可用 | 需要 usbmuxd 与可用的 WDA；未在本次实测 |
 | iPhone / iOS 18+ | 已实测 iOS 27.2.1 | 示例 App 的最低系统要求为 iOS 18.0；其他系统需验证 WDA |
-| Android | 未适配 | 控件树和驱动方式不同，需要另写 driver 与 preset |
+| Android / 应用宝电脑版 | 已适配每日任务 | Android 13，网易小蜜蜂 2.87.0；发笔记与聊天已实测，一次性任务为手动 |
 | 中文界面 | 已实测 | preset 使用中文 accessibility 文案 |
 | 英文/其他语言界面 | 需要适配 | 复制 preset 并改为对应语言的控件文本 |
 
@@ -114,6 +126,30 @@ udid = "00000000-0000000000000000"
 - 需要抓包时，请先阅读 [RISK.md](../RISK.md) 的抓包章节；完成后移除证书和描述文件。
 - 如果之前设过代理，请在“设置 → 无线局域网 → 当前网络 → 配置代理”中选择“关闭”。
 
+## 6.1 Windows / 应用宝 Android 准备
+
+1. 安装应用宝电脑版，并在其中安装/更新网易小蜜蜂到 **2.87.0 或更新**。
+2. 在应用宝中登录自己的小蜜蜂账号；活动复用小蜜蜂主账号，没有独立登录页。
+3. 在首页底部 AI 对话框发送“青春护粮安”，点击“欢迎参加……点击查看>”进入活动页。
+4. 确认 `adb devices` 能看到 `127.0.0.1:5555`。没有 `adb` 时，安装 scrcpy 或 Android platform-tools，并在 `config.toml` 的 `device.adb_path` 指定路径。
+5. 初始化：
+
+```powershell
+mifeng-runner init --platform android
+mifeng-runner doctor --json
+```
+
+Android 侧说明：
+
+- `doctor` 检查 ADB、设备、App 版本、虚拟显示、剪贴板桥以及活动页（可选）。
+- `serial = "auto"` 优先选择 `127.0.0.1:5555`；多设备时写入具体 serial。
+- `display_id = "auto"` 从窗口状态找出 `com.netease.community` 所在的可见虚拟显示。
+- 顶部/底部控件可能分别落在无障碍树之外或使用 758×1348 的归一化坐标；preset 的 `tap_xy` 步骤依赖该布局，分辨率或 DPI 变了需要校准。
+- 2.87.0 的每日任务按钮在完成后会直接消失，不显示“已完成”；preset 用 `completed_without_label = true` 识别。
+- 文本输入通过 `android-helper/shell/ClipboardSetter.java` 的 DEX，以 adb shell 身份写系统剪贴板，再发 `KEYCODE_PASTE`；不需要 root 或额外 IME。
+- 发笔记使用首页 `+` → `写文字` → `写想法`，在发布页选择“社团”蜂巢。发布后通过首页 AI 对话里的活动卡片返回活动页。
+- Android preset 当前的每日任务是 `publish_note` 和 `chat`；一次性任务和学生认证是手动步骤。
+
 ## 7. 本地化与界面改版
 
 示例 preset 的文字来自中文界面：
@@ -140,4 +176,6 @@ App 更新后，文案和控件层级可能变化。适配方式：
 - 视频等待时间固定为 60 秒，App 版本变化时需在 preset 中调整。
 - 加入社团会进入群聊；如果群聊已经加入或社团状态变化，流程可能跳过或需要重新适配。
 - 任务页必须在前台，且最好从顶部开始，才能稳定找到对应按钮。
-- v0.1.0 没有包含纯 HTTP 请求实现；请求体加密和 `X-NR-SIGN` 签名算法仍待研究。
+- Android 的底部控件依赖 758×1348 的布局常数；App 更新、分辨率/DPI 或应用宝改版后需要重新校准确认坐标。
+- Android 发布笔记返回活动页依赖聊天记录里的活动卡片；清空该聊天后需要重新发送关键词。
+- v0.1.0/v0.2.0 都没有包含纯 HTTP 请求实现；请求体加密和 `X-NR-SIGN` 签名算法仍待研究。

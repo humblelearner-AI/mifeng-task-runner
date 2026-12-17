@@ -81,6 +81,9 @@ def parse_activity_status(items: list[dict[str, Any]], preset: dict[str, Any]) -
     remaining = int(remaining_match.group(1)) if remaining_match else max(0, goal - score)
 
     task_defs: dict[str, dict[str, Any]] = preset.get("tasks", {})
+    completed_without_label = bool(
+        preset.get("meta", {}).get("completed_without_label", False)
+    )
     names = {task_id: str(task.get("name", "")) for task_id, task in task_defs.items()}
     positions: dict[str, int] = {}
     for task_id, name in names.items():
@@ -101,6 +104,10 @@ def parse_activity_status(items: list[dict[str, Any]], preset: dict[str, Any]) -
             state = "done"
         elif action_text and action_text in segment:
             state = "todo"
+        elif completed_without_label and action_text:
+            # Android 2.87 hides the daily action button after a task is done
+            # instead of showing the "已完成" label.
+            state = "done"
         else:
             state = "unknown"
         tasks[task_id] = {

@@ -27,6 +27,9 @@ flows*.jsonl
 *.mitm
 *.har
 
+# Android helper signing material
+*.keystore
+
 # Proxy, certificates and device material
 *.pem
 *.key

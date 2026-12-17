@@ -1,4 +1,4 @@
-"""Declarative WDA workflows and preset loading."""
+"""Declarative UI workflows and preset loading for iPhone and Android."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import tomllib
 from pathlib import Path
 from typing import Any, Callable
 
+from .errors import RunnerError
 from .status import has_action, parse_activity_status, screen_contains
-from .wda import RunnerError, WdaClient
 
 PLACEHOLDER_RE = re.compile(r"\$\{([A-Za-z0-9_]+)\}")
 
@@ -48,13 +48,15 @@ class WorkflowRunner:
 
     def __init__(
         self,
-        wda: WdaClient,
+        wda: Any,
         config: dict[str, Any],
         preset: dict[str, Any],
         *,
         log: Callable[[str], None] | None = None,
     ) -> None:
         self.wda = wda
+        self.client = wda
+        self.platform = str(config.get("platform", "ios")).lower()
         self.config = config
         self.preset = preset
         self.content = config.get("content", {})
@@ -90,6 +92,11 @@ class WorkflowRunner:
             items = self.wda.list_items()
             if self._is_activity_page(items):
                 return
+
+            if self.platform == "android" and hasattr(self.wda, "back"):
+                self.wda.back()
+                time.sleep(self.settle)
+                continue
 
             tapped = False
             for candidate in (
@@ -131,14 +138,63 @@ class WorkflowRunner:
         if action == "tap":
             selector = render_template(str(step.get("selector", "")), self.content)
             using = str(step.get("using", "name"))
+            x_ratio = float(step.get("x_ratio", 0.5))
+            y_ratio = float(step.get("y_ratio", 0.5))
             self.log(f"tap [{using}] {selector}")
             try:
-                self.wda.tap(selector, using=using)
+                self.wda.tap(
+                    selector,
+                    using=using,
+                    x_ratio=x_ratio,
+                    y_ratio=y_ratio,
+                )
             except RunnerError:
                 if step.get("required", True):
                     raise
                 self.log(f"可选元素未找到，跳过: {selector}")
                 return
+            time.sleep(self.settle)
+        elif action == "tap_xy":
+            if not hasattr(self.wda, "tap_xy"):
+                raise RunnerError("当前平台不支持 tap_xy 步骤")
+            x_ratio = float(step.get("x", 0.5))
+            y_ratio = float(step.get("y", 0.5))
+            self.log(f"tap_xy {x_ratio:.3f},{y_ratio:.3f}")
+            self.wda.tap_xy(x_ratio, y_ratio)
+            time.sleep(self.settle)
+        elif action == "go_home":
+            method = getattr(self.wda, "go_home", None)
+            if not callable(method):
+                raise RunnerError("当前平台不支持 go_home 步骤")
+            self.log("go home")
+            method(max_attempts=int(step.get("max_attempts", 6)))
+        elif action == "scroll_to_text":
+            method = getattr(self.wda, "scroll_to_text", None)
+            if not callable(method):
+                raise RunnerError("当前平台不支持 scroll_to_text 步骤")
+            text = render_template(str(step.get("text", "")), self.content)
+            direction = str(step.get("direction", "up"))
+            max_swipes = int(step.get("max_swipes", 6))
+            required = bool(step.get("required", True))
+            self.log(f"scroll_to_text {text!r} ({direction})")
+            method(
+                text,
+                direction=direction,
+                max_swipes=max_swipes,
+                required=required,
+            )
+        elif action == "ensure_hive":
+            method = getattr(self.wda, "ensure_hive", None)
+            if not callable(method):
+                raise RunnerError("当前平台不支持 ensure_hive 步骤")
+            hive = str(step.get("hive", "社团"))
+            self.log(f"ensure hive {hive}")
+            method(hive)
+        elif action == "press_back":
+            method = getattr(self.wda, "back", None)
+            if not callable(method):
+                raise RunnerError("当前平台不支持 press_back 步骤")
+            method()
             time.sleep(self.settle)
         elif action == "type":
             text = render_template(str(step.get("text", "")), self.content)
@@ -210,15 +266,27 @@ class WorkflowRunner:
 
         action_text = str(task.get("action_text", "")).strip()
         if action_text and not has_action(items, action_text):
-            return {
-                "task_id": task_id,
-                "name": task.get("name", ""),
-                "status": "skipped",
-                "reason": (
-                    f"屏幕上没有找到“{action_text}”按钮。任务可能已完成，"
-                    "或者活动页的文案已经变化。"
-                ),
-            }
+            if self.platform == "android" and hasattr(self.wda, "scroll_to_text"):
+                # The Android activity page virtualises the task list below
+                # the introduction.  Scroll it into view before deciding that
+                # the task has already been completed.
+                self.wda.scroll_to_text(
+                    action_text,
+                    direction="up",
+                    max_swipes=int(self.config.get("run", {}).get("scroll_swipes", 6)),
+                    required=False,
+                )
+                items = self.wda.list_items()
+            if not has_action(items, action_text):
+                return {
+                    "task_id": task_id,
+                    "name": task.get("name", ""),
+                    "status": "skipped",
+                    "reason": (
+                        f"屏幕上没有找到“{action_text}”按钮。任务可能已完成，"
+                        "或者活动页的文案已经变化。"
+                    ),
+                }
 
         self._confirm_if_needed(task, yes)
 

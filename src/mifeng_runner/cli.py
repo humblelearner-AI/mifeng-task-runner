@@ -10,11 +10,18 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .android import (
+    AndroidClient,
+    adb_version,
+    choose_adb_serial,
+    list_adb_devices,
+    resolve_adb_path,
+)
 from .config import load_config, render_config_template
+from .errors import RunnerError
 from .planner import build_plan
 from .status import parse_activity_status
 from .wda import (
-    RunnerError,
     WdaClient,
     choose_device,
     list_devices,
@@ -29,11 +36,22 @@ def emit_json(value: Any) -> None:
     print(json.dumps(value, ensure_ascii=False, indent=2), flush=True)
 
 
+def _platform(config: dict[str, Any]) -> str:
+    return str(config.get("platform", "ios")).strip().lower() or "ios"
+
+
 def _preset(config: dict[str, Any]) -> dict[str, Any]:
-    return load_preset(str(config.get("activity", {}).get("preset", "qingchun-huliang")))
+    name = str(config.get("activity", {}).get("preset", "qingchun-huliang"))
+    if _platform(config) == "android" and name == "qingchun-huliang":
+        name = "qingchun-huliang-android"
+    return load_preset(name)
 
 
-def _client_for(config: dict[str, Any]) -> tuple[WdaClient, dict[str, Any]]:
+def _client_for(config: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    if _platform(config) == "android":
+        client = AndroidClient(config)
+        return client, client.device_summary()
+
     device = choose_device(config)
     udid = str(device.get("UniqueDeviceID") or device.get("Identifier") or "")
     client = WdaClient(
@@ -58,12 +76,9 @@ def _short_device(device: dict[str, Any]) -> dict[str, Any]:
     return {key: device[key] for key in keep if device.get(key) is not None}
 
 
-def _pretend_client(config: dict[str, Any]) -> WdaClient:
-    return WdaClient(
-        udid=None,
-        port=int(config["device"].get("wda_port", 8100)),
-        timeout=float(config["device"].get("wda_timeout", 20.0)),
-    )
+def _pretend_client(config: dict[str, Any]) -> Any:
+    # Dry-run and manual tasks never touch the device client.
+    return None
 
 
 def _print_task_table(result: dict[str, Any], *, json_output: bool) -> None:
@@ -92,8 +107,112 @@ def _sum_daily_points(config: dict[str, Any], preset: dict[str, Any]) -> int:
     return total or 6
 
 
+def _doctor_android(
+    args: argparse.Namespace, config: dict[str, Any], config_path: Path
+) -> int:
+    checks: list[dict[str, Any]] = []
+
+    def add_check(name: str, required: bool, ok: bool, detail: Any) -> None:
+        checks.append({"name": name, "required": required, "ok": bool(ok), "detail": detail})
+
+    add_check("python>=3.11", True, sys.version_info >= (3, 11), sys.version.split()[0])
+
+    adb_path = ""
+    try:
+        adb_path = resolve_adb_path(str(config.get("device", {}).get("adb_path") or "adb"))
+        version_text = adb_version(adb_path)
+        add_check("adb", True, True, {"path": adb_path, "version": version_text})
+    except RunnerError as exc:
+        add_check("adb", True, False, str(exc))
+
+    client: AndroidClient | None = None
+    if adb_path:
+        try:
+            client = AndroidClient(config)
+            add_check("android-device", True, True, client.device_summary())
+        except RunnerError as exc:
+            add_check("android-device", True, False, str(exc))
+
+    if client is not None:
+        try:
+            info = client.app_info()
+            add_check(
+                "app",
+                True,
+                bool(info.get("installed")),
+                {
+                    "package": info.get("package"),
+                    "version": info.get("version"),
+                    "installed": info.get("installed"),
+                    "hint": None if info.get("installed") else "请在应用宝中安装/更新网易小蜜蜂",
+                },
+            )
+        except RunnerError as exc:
+            add_check("app", True, False, str(exc))
+
+        try:
+            display_id = client.resolve_display_id()
+            width, height = client.display_size(display_id)
+            add_check("virtual-display", True, True, {"id": display_id, "width": width, "height": height})
+        except RunnerError as exc:
+            add_check("virtual-display", True, False, str(exc))
+
+        try:
+            client.clipboard_self_test()
+            add_check("clipboard-bridge", True, True, "Android 剪贴板桥可用（adbd shell 权限）")
+        except RunnerError as exc:
+            add_check("clipboard-bridge", True, False, str(exc))
+
+        try:
+            items = client.list_items()
+            preset = _preset(config)
+            state = parse_activity_status(items, preset)
+            if state.get("on_activity_page"):
+                task_name = next(
+                    (
+                        str(task.get("name", ""))
+                        for task in preset.get("tasks", {}).values()
+                        if task.get("name")
+                    ),
+                    "",
+                )
+                if task_name:
+                    client.scroll_to_text(task_name, direction="up", max_swipes=4, required=False)
+                    state = parse_activity_status(client.list_items(), preset)
+            add_check(
+                "activity-page",
+                False,
+                bool(state.get("on_activity_page")),
+                "活动页已在前台" if state.get("on_activity_page") else "请在应用宝里打开青春护粮活动页；这是可选界面检查",
+            )
+        except RunnerError as exc:
+            add_check("activity-page", False, False, str(exc))
+
+    required_ok = all(check["ok"] for check in checks if check["required"])
+    payload = {
+        "ok": required_ok,
+        "version": __version__,
+        "platform": "android",
+        "config": str(config_path),
+        "checks": checks,
+        "device": client.device_summary() if client else None,
+        "note": "doctor 中的 activity-page 为可选检查；把应用宝里的 App 停在活动页后再运行 status。",
+    }
+    if args.json:
+        emit_json(payload)
+    else:
+        print(f"mifeng-runner {__version__} [{_platform(config)}]  配置: {config_path}")
+        for check in checks:
+            flag = "OK" if check["ok"] else ("WARN" if not check["required"] else "FAIL")
+            print(f"[{flag}] {check['name']}: {check['detail']}")
+        print(f"结果: {'通过' if required_ok else '有必需项未通过'}")
+    return 0 if required_ok else 2
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     config, config_path = load_config(args.config)
+    if _platform(config) == "android":
+        return _doctor_android(args, config, config_path)
     checks: list[dict[str, Any]] = []
     device: dict[str, Any] = {}
 
@@ -203,6 +322,47 @@ def cmd_init(args: argparse.Namespace) -> int:
     if path.exists() and not args.force:
         raise RunnerError(f"配置文件已存在: {path}；要覆盖请加 --force")
 
+    platform = str(args.platform or "auto").lower()
+    if platform == "auto":
+        platform = "ios"
+        try:
+            adb_path = resolve_adb_path("adb")
+            if any(item.get("state") == "device" for item in list_adb_devices(adb_path)):
+                platform = "android"
+        except RunnerError:
+            pass
+
+    package = "com.netease.community"
+    if platform == "android":
+        serial = args.serial or "auto"
+        detected_note = ""
+        if serial.lower() == "auto":
+            try:
+                serial = choose_adb_serial(resolve_adb_path("adb"), package, "auto")
+                detected_note = "自动检测"
+            except RunnerError:
+                serial = "auto"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            render_config_template("auto", platform="android", serial=serial),
+            encoding="utf-8",
+        )
+        message = {
+            "ok": True,
+            "platform": "android",
+            "config": str(path),
+            "serial": serial or "auto",
+            "detected": detected_note,
+            "next": "在应用宝里打开网易小蜜蜂 → 首页底部对话框发送“青春护粮安”并打开活动页，然后运行 `mifeng-runner doctor --json` 或 `mifeng-runner status --json`。",
+        }
+        if args.json:
+            emit_json(message)
+        else:
+            print(f"已写入配置: {path}")
+            print(f"平台: android  ADB serial: {message['serial']} ({detected_note or '手动/占位'})")
+            print(message["next"])
+        return 0
+
     udid = args.udid or ""
     detected_note = ""
     if not udid:
@@ -220,9 +380,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         except RunnerError:
             udid = ""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_config_template(udid or "auto"), encoding="utf-8")
+    path.write_text(render_config_template(udid or "auto", platform="ios"), encoding="utf-8")
     message = {
         "ok": True,
+        "platform": "ios",
         "config": str(path),
         "udid": udid or "auto",
         "detected": detected_note,
@@ -232,7 +393,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         emit_json(message)
     else:
         print(f"已写入配置: {path}")
-        print(f"UDID: {message['udid']} ({detected_note or '手动/占位'})")
+        print(f"平台: ios  UDID: {message['udid']} ({detected_note or '手动/占位'})")
         print(message["next"])
     return 0
 
@@ -243,7 +404,26 @@ def cmd_status(args: argparse.Namespace) -> int:
     client, device = _client_for(config)
     items = client.list_items()
     result = parse_activity_status(items, preset)
-    result["device"] = _short_device(device)
+
+    # Android 2.87 virtualises the task list below the introduction.  Scroll
+    # the first task into view once so status reports every task.
+    if _platform(config) == "android" and result.get("on_activity_page"):
+        first_name = next(
+            (
+                str(task.get("name", ""))
+                for task in preset.get("tasks", {}).values()
+                if task.get("name")
+            ),
+            "",
+        )
+        if first_name and hasattr(client, "scroll_to_text"):
+            try:
+                client.scroll_to_text(first_name, direction="up", max_swipes=4, required=False)
+                result = parse_activity_status(client.list_items(), preset)
+            except RunnerError:
+                pass
+
+    result["device"] = device if _platform(config) == "android" else _short_device(device)
     result["config"] = str(config_path)
     _print_task_table(result, json_output=args.json)
     return 0
@@ -406,7 +586,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mifeng-runner",
-        description="网易小蜜蜂任务活动的 iOS WDA 界面自动化工具（示例：青春护粮）。",
+        description="网易小蜜蜂任务活动的界面自动化工具：iPhone WDA 与 Windows/应用宝 ADB 双后端（示例：青春护粮）。",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -421,7 +601,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("init", help="自动检测设备并生成 config.toml")
     add_config(p)
-    p.add_argument("--udid", help="手动指定设备 UDID；默认自动检测")
+    p.add_argument("--platform", choices=["auto", "ios", "android"], default="auto",
+                   help="目标平台；auto 优先检测 Windows/应用宝 ADB 设备")
+    p.add_argument("--udid", help="iOS 设备 UDID；默认自动检测")
+    p.add_argument("--serial", help="Android ADB serial；默认自动检测")
     p.add_argument("--force", action="store_true", help="覆盖已有配置")
     p.add_argument("--json", action="store_true", help="输出 JSON")
     p.set_defaults(func=cmd_init)

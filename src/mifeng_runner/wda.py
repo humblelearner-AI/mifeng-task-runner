@@ -8,9 +8,7 @@ import subprocess
 import sys
 from typing import Any, Sequence
 
-
-class RunnerError(RuntimeError):
-    """An error that should be shown as a short user-facing message."""
+from .errors import RunnerError
 
 
 def _pymobiledevice3_prefix() -> list[str]:
@@ -165,7 +163,17 @@ class WdaClient:
             raise RunnerError("WDA list-items 返回的不是元素数组")
         return data
 
-    def tap(self, selector: str, *, using: str = "name") -> str:
+    def tap(
+        self,
+        selector: str,
+        *,
+        using: str = "name",
+        x_ratio: float = 0.5,
+        y_ratio: float = 0.5,
+    ) -> str:
+        # x_ratio/y_ratio are accepted for the shared Android workflow API;
+        # pymobiledevice3 WDA tap targets the centre of the element itself.
+        del x_ratio, y_ratio
         proc = _checked(
             self._command(["tap", selector, "--using", using]),
             timeout=self._command_timeout,

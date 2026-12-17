@@ -1,6 +1,8 @@
 # Copy this file to config.toml and adjust for your phone.
 # Keep config.toml local; it contains your device UDID.
 
+platform = "ios"
+
 [device]
 udid = "auto"
 wda_port = 8100

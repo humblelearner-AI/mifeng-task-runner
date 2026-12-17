@@ -10,11 +10,24 @@ from typing import Any
 
 
 DEFAULT_CONFIG: dict[str, Any] = {
+    "platform": "ios",
     "device": {
         "udid": "auto",
         "wda_port": 8100,
         "bundle_id": "com.netease.community",
         "wda_timeout": 20.0,
+        # Windows / 应用宝 (Tencent Androws) Android settings.
+        "adb_path": "adb",
+        "serial": "auto",
+        "package": "com.netease.community",
+        "display_id": "auto",
+        "adb_timeout": 60.0,
+        "auto_focus": True,
+        "androws_launcher": "auto",
+        "androws_from": "2",
+        "screen_width": 0,
+        "screen_height": 0,
+        "helper_dex": "auto",
     },
     "activity": {
         "preset": "qingchun-huliang",
@@ -39,8 +52,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
 }
 
-CONFIG_TEMPLATE = """# mifeng-task-runner configuration
+CONFIG_TEMPLATE = """# mifeng-task-runner configuration (iPhone / WebDriverAgent)
 # Keep this file local. It contains your own device UDID.
+
+platform = "ios"
 
 [device]
 # "auto" picks the first USB iPhone reported by usbmuxd.
@@ -68,6 +83,48 @@ daily_tasks = ["publish_note", "chat"]
 # Tasks flagged as one-per-person in the activity page.
 one_time_tasks = ["join_club", "watch_video"]
 # This task is left to the user because it needs a student-card photo or 学信网.
+manual_tasks = ["student_auth"]
+"""
+
+CONFIG_TEMPLATE_ANDROID = """# mifeng-task-runner configuration (Windows / 应用宝 Androws, Android 13)
+# Keep this file local.
+
+platform = "android"
+
+[device]
+# Output of `adb devices`; "auto" prefers 127.0.0.1:5555.
+serial = "{serial}"
+package = "com.netease.community"
+adb_path = "adb"
+# The virtual display that hosts 网易小蜜蜂. "auto" detects it from window state.
+display_id = "auto"
+adb_timeout = 60.0
+# Bring the Androws window forward before reading the UI tree (Windows only).
+auto_focus = true
+# Leave "auto" on a normal tencent Androws install.
+androws_launcher = "auto"
+androws_from = "2"
+# Optional fallback if dumpsys display cannot be read.
+screen_width = 0
+screen_height = 0
+helper_dex = "auto"
+
+[activity]
+preset = "qingchun-huliang-android"
+activity_id = "TaskActivity-94dd095d9981"
+
+[content]
+# The text card is public. Edit this for your own words.
+note_text = "{note_text}"
+# Only Android's system clipboard bridge is used for Chinese text.
+chat_text = "{chat_text}"
+
+[run]
+settle_seconds = 2.0
+return_attempts = 8
+scroll_swipes = 6
+daily_tasks = ["publish_note", "chat"]
+one_time_tasks = ["join_club", "watch_video"]
 manual_tasks = ["student_auth"]
 """
 
@@ -109,10 +166,19 @@ def load_config(path: str | Path | None = None) -> tuple[dict[str, Any], Path]:
     return deep_merge(DEFAULT_CONFIG, data), config_path
 
 
-def render_config_template(udid: str) -> str:
+def render_config_template(
+    udid: str,
+    *,
+    platform: str = "ios",
+    serial: str = "auto",
+) -> str:
     defaults = DEFAULT_CONFIG
-    return CONFIG_TEMPLATE.format(
-        udid=udid or "auto",
-        note_text=defaults["content"]["note_text"],
-        chat_text=defaults["content"]["chat_text"],
-    )
+    values = {
+        "udid": udid or "auto",
+        "serial": serial or "auto",
+        "note_text": defaults["content"]["note_text"],
+        "chat_text": defaults["content"]["chat_text"],
+    }
+    if platform == "android":
+        return CONFIG_TEMPLATE_ANDROID.format(**values)
+    return CONFIG_TEMPLATE.format(**values)

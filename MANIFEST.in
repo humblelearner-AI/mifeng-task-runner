@@ -9,3 +9,4 @@ recursive-include configs *.toml
 recursive-include scripts *
 recursive-include tests *.py
 recursive-include src/mifeng_runner/presets *.toml
+recursive-include src/mifeng_runner/assets *.dex
