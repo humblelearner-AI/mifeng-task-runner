@@ -15,7 +15,7 @@ verified_device = "Tencent Androws (应用宝电脑版)"
 surface_resolution = "758x1348"
 language = "zh-CN"
 completed_without_label = true
-notes = "活动复用小蜜蜂主账号登录态，没有独立登录页。安卓版每天通过主界面 + 菜单发布到社团蜂巢；学生认证和两个一次性任务留作手动。"
+notes = "活动复用小蜜蜂主账号登录态，没有独立登录页。安卓版每日任务和两个一次性任务（加入社团、看视频）已实测；学生认证留作手动。"
 
 [tasks.publish_note]
 name = "在社团发布一篇节粮爱粮笔记"
@@ -131,17 +131,7 @@ text = "发消息"
 timeout = 10
 
 [[tasks.publish_note.steps]]
-action = "scroll_to_text"
-text = "欢迎参加"
-direction = "down"
-max_swipes = 8
-
-[[tasks.publish_note.steps]]
-action = "tap"
-selector = "欢迎参加"
-using = "contains"
-x_ratio = 0.9
-y_ratio = 0.5
+action = "tap_chat_activity_link"
 
 [[tasks.publish_note.steps]]
 action = "wait_text"
@@ -157,14 +147,8 @@ confirm = true
 summary = "向 AI 发送一餐描述并等待记录。发送内容会留在聊天记录中。"
 
 [[tasks.chat.steps]]
-action = "scroll_to_text"
-text = "去聊天"
-max_swipes = 5
-
-[[tasks.chat.steps]]
-action = "tap"
-selector = "去聊天"
-using = "name"
+action = "tap_task_action"
+task_id = "chat"
 
 [[tasks.chat.steps]]
 action = "wait_text"
@@ -206,26 +190,81 @@ name = "加入“光盘节粮行动”社团"
 action_text = "去加入"
 points = 2
 kind = "one_time"
-manual = true
-summary = "一次性任务：在活动页点“去加入”，加入“光盘节粮行动”社团。"
-manual_steps = [
-  "打开活动页，点“去加入”。",
-  "在社团页点“加入社团”；加入后按需进入社团群聊。",
-  "返回活动页，确认显示“已完成”。",
-]
+confirm = true
+summary = "加入“光盘节粮行动”社团和社团群聊；会在群里显示昵称。实测新账号 +2 分。"
+
+[[tasks.join_club.steps]]
+action = "tap_task_action"
+task_id = "join_club"
+
+[[tasks.join_club.steps]]
+action = "wait_text"
+text = "加入社团"
+timeout = 10
+
+[[tasks.join_club.steps]]
+action = "tap"
+selector = "加入社团"
+using = "name"
+
+[[tasks.join_club.steps]]
+action = "wait_text"
+text = "加入群聊"
+timeout = 10
+
+[[tasks.join_club.steps]]
+action = "sleep"
+seconds = 1
+
+[[tasks.join_club.steps]]
+action = "tap_xy"
+x = 0.501
+y = 0.921
+
+[[tasks.join_club.steps]]
+action = "sleep"
+seconds = 3
+
+[[tasks.join_club.steps]]
+action = "back_to_activity"
 
 [tasks.watch_video]
 name = "观看学习视频笔记"
 action_text = "去观看"
 points = 5
 kind = "one_time"
-manual = true
-summary = "一次性任务：按活动页提示打开学习视频并观看。"
-manual_steps = [
-  "打开活动页，点“去观看”。",
-  "选择“节粮微课堂”系列视频并播放完成。",
-  "返回活动页，确认显示“已完成”。",
-]
+confirm = false
+summary = "打开“小光”的第一条节粮微课堂视频，播放约 75 秒后返回。实测新账号 +5 分。"
+
+[[tasks.watch_video.steps]]
+action = "tap_task_action"
+task_id = "watch_video"
+
+[[tasks.watch_video.steps]]
+action = "wait_text"
+text = "节粮微课堂，看一碗饭的学问多少"
+timeout = 15
+
+[[tasks.watch_video.steps]]
+action = "sleep"
+seconds = 1
+
+[[tasks.watch_video.steps]]
+action = "tap_xy"
+x = 0.244
+y = 0.475
+
+[[tasks.watch_video.steps]]
+action = "wait_text"
+text = "视频播放器"
+timeout = 15
+
+[[tasks.watch_video.steps]]
+action = "sleep"
+seconds = 75
+
+[[tasks.watch_video.steps]]
+action = "back_to_activity"
 
 [tasks.student_auth]
 name = "完成学生认证"

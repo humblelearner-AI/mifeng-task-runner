@@ -1,6 +1,6 @@
 ---
 name: mifeng-task-runner
-description: Use iPhone WebDriverAgent or Windows 应用宝/Android ADB to automate task activities in 网易小蜜蜂. The v0.2.0 presets cover 青春护粮: check points, daily publish-note and AI-chat tasks, plus iPhone one-time tasks. Student authentication stays manual.
+description: Use iPhone WebDriverAgent or Windows 应用宝/Android ADB to automate task activities in 网易小蜜蜂. The v0.3.0 presets cover 青春护粮: check points, daily publish-note and AI-chat tasks, plus join-club and watch-video one-time tasks on both platforms. Student authentication stays manual.
 ---
 
 # 网易小蜜蜂活动自动化
@@ -66,13 +66,17 @@ mifeng-runner run chat --dry-run
 mifeng-runner run chat --yes --json
 mifeng-runner daily --dry-run
 mifeng-runner daily --yes --json
+mifeng-runner run join_club --dry-run
+# Confirm group membership impact, then:
+mifeng-runner run join_club --yes --json
+mifeng-runner run watch_video --yes --json
 ```
 
 `run` skips a task when its action button is absent. On iOS that usually means 已完成; on Android 2.87 the action button disappears without an 已完成 label. Report the skip reason instead of retrying blindly.
 
 Android notes:
 
-- Daily tasks are `publish_note` and `chat`. iOS also automates `join_club` and `watch_video`; the Android preset marks those one-time tasks and `student_auth` as manual.
+- Daily tasks are `publish_note` and `chat`; both platforms also automate the one-time `join_club` and `watch_video`. `student_auth` remains manual.
 - `publish_note` uses 首页 `+` → `写文字` → `写想法` → publish card → “社团” hive. After posting it uses the home AI entry and the persistent 活动 card in chat to return to the activity page.
 - `chat` fills the input with Chinese via a clipboard bridge, opens the emoji panel to reveal the send button, sends, waits, and backs out to the activity page.
 - Android task-state is tied to app 2.87.0 and a 758×1348 layout. When App/UI changes, verify selectors with `status --json` and use `--dry-run` before execution.

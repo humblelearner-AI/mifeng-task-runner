@@ -1,7 +1,9 @@
 import tomllib
 import unittest
 
-from mifeng_runner.android import parse_ui_xml
+from PIL import Image, ImageDraw
+
+from mifeng_runner.android import AndroidClient, parse_ui_xml
 from mifeng_runner.config import render_config_template
 from mifeng_runner.errors import RunnerError
 from mifeng_runner.status import parse_activity_status
@@ -64,6 +66,78 @@ class AndroidParsingTests(unittest.TestCase):
         self.assertEqual(data["device"]["serial"], "127.0.0.1:5555")
         self.assertEqual(data["activity"]["preset"], "qingchun-huliang-android")
         self.assertEqual(data["run"]["daily_tasks"], ["publish_note", "chat"])
+        self.assertEqual(data["run"]["manual_tasks"], ["student_auth"])
+
+    def test_android_one_time_tasks_are_automated(self):
+        preset = load_preset("qingchun-huliang-android")
+        for task_id in ("join_club", "watch_video"):
+            task = preset["tasks"][task_id]
+            self.assertFalse(task.get("manual", False))
+            self.assertTrue(task["steps"])
+        self.assertTrue(preset["tasks"]["student_auth"]["manual"])
+
+
+class AndroidScreenshotTests(unittest.TestCase):
+    @staticmethod
+    def _button_image(centers):
+        image = Image.new("RGB", (758, 1348), "white")
+        draw = ImageDraw.Draw(image)
+        for cx, cy in centers:
+            draw.rounded_rectangle(
+                (cx - 49, cy - 20, cx + 49, cy + 20),
+                radius=18,
+                fill=(42, 42, 42),
+            )
+        return image
+
+    def test_dark_task_buttons_are_detected_in_order(self):
+        centers = [(648, 713), (648, 844), (648, 974), (648, 1111)]
+        image = self._button_image(centers)
+        detected = AndroidClient._dark_action_buttons(None, image)
+        self.assertEqual(detected, centers)
+
+    def test_task_action_maps_target_to_ordered_button(self):
+        centers = [(648, 713), (648, 844), (648, 974)]
+        image = self._button_image(centers)
+        client = object.__new__(AndroidClient)
+        client.list_items = lambda: [
+            {"label": "去认证", "width": 0, "height": 0},
+            {"label": "去发布", "width": 0, "height": 0},
+            {"label": "去观看", "width": 0, "height": 0},
+        ]
+        client._screenshot_image = lambda: image
+        captured = {}
+        client.tap_points = lambda x, y: captured.update(x=x, y=y)
+        client.tap_task_action(["去认证", "去发布", "去观看"], "去观看")
+        self.assertEqual(captured, {"x": 648, "y": 974})
+
+    def test_blue_chat_link_is_detected(self):
+        image = Image.new("RGB", (758, 1348), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((470, 906, 573, 928), fill=(61, 139, 237))
+        detected = AndroidClient._blue_text_bands(None, image)
+        self.assertEqual(detected, [(521, 917)])
+
+    def test_clipped_chat_link_falls_back_to_blue_band(self):
+        image = Image.new("RGB", (758, 1348), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((470, 906, 573, 928), fill=(61, 139, 237))
+        client = object.__new__(AndroidClient)
+        client.list_items = lambda: [
+            {"label": "欢迎参加活动！点击查看>", "width": 0, "height": 0}
+        ]
+        client._screenshot_image = lambda: image
+        captured = {}
+        client.tap_points = lambda x, y: captured.update(x=x, y=y)
+        client.tap_chat_activity_link()
+        self.assertEqual(captured, {"x": 521, "y": 917})
+
+    def test_hive_header_requires_positive_bounds(self):
+        client = object.__new__(AndroidClient)
+        zero_bounds = [{"label": "社团", "width": 0, "height": 0, "x": 0, "y": 0}]
+        visible = [{"label": "社团", "width": 60, "height": 28, "x": 68, "y": 86}]
+        self.assertFalse(client._hive_selected(zero_bounds, "社团"))
+        self.assertTrue(client._hive_selected(visible, "社团"))
 
 
 if __name__ == "__main__":

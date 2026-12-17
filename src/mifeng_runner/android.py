@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import importlib.resources
+import io
 import os
 import re
 import shutil
@@ -587,6 +588,182 @@ class AndroidClient:
         y = int(round(height * float(y_ratio)))
         return self.tap_points(x, y)
 
+    def _screenshot_image(self):
+        """Return a PIL RGB image of the virtual display."""
+        try:
+            from PIL import Image
+        except ImportError as exc:
+            raise RunnerError(
+                "Android 任务按钮定位需要 Pillow；请运行 python -m pip install pillow。"
+            ) from exc
+        remote = f"/sdcard/mifeng_runner_screen_{os.getpid()}.png"
+        self._self_adb(
+            ["shell", f"screencap -d {self.display_id} -p {remote}"],
+            timeout=30.0,
+        )
+        proc = self._self_adb(
+            ["exec-out", f"cat {remote}"],
+            timeout=30.0,
+            binary=True,
+        )
+        if proc.returncode != 0 or not isinstance(proc.stdout, (bytes, bytearray)):
+            with tempfile.TemporaryDirectory() as tmp:
+                local = Path(tmp) / "screen.png"
+                pull = self._self_adb(["pull", remote, str(local)], timeout=30.0)
+                if pull.returncode != 0 or not local.exists():
+                    raise RunnerError("读取 Android 截图失败")
+                data = local.read_bytes()
+        else:
+            data = bytes(proc.stdout)
+        self._self_adb(["shell", f"rm -f {remote}"], timeout=15.0)
+        return Image.open(io.BytesIO(data)).convert("RGB")
+
+    def _dark_action_buttons(self, image) -> list[tuple[int, int]]:
+        """Find dark pill-shaped task action buttons in the right column.
+
+        Android 2.87's accessibility bridge reports zero bounds for the lower
+        half of the activity page.  The action buttons have a distinctive dark
+        fill and are the only large dark blobs in the right-hand column.
+        """
+        width, height = image.size
+        pixels = image.load()
+        x_min = int(width * 0.76)
+        x_max = int(width * 0.95)
+        y_min = int(height * 0.03)
+        y_max = int(height * 0.95)
+        seen: set[tuple[int, int]] = set()
+        centers: list[tuple[int, int]] = []
+        min_area = max(900, int(width * height * 0.001))
+
+        for y in range(y_min, y_max):
+            for x in range(x_min, x_max):
+                if (x, y) in seen:
+                    continue
+                r, g, b = pixels[x, y]
+                if not (r < 95 and g < 95 and b < 95):
+                    continue
+                stack = [(x, y)]
+                seen.add((x, y))
+                min_x = max_x = x
+                min_y = max_y = y
+                area = 0
+                while stack:
+                    cx, cy = stack.pop()
+                    area += 1
+                    min_x = min(min_x, cx)
+                    max_x = max(max_x, cx)
+                    min_y = min(min_y, cy)
+                    max_y = max(max_y, cy)
+                    for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                        if nx < x_min or nx >= x_max or ny < y_min or ny >= y_max:
+                            continue
+                        if (nx, ny) in seen:
+                            continue
+                        rr, gg, bb = pixels[nx, ny]
+                        if rr < 95 and gg < 95 and bb < 95:
+                            seen.add((nx, ny))
+                            stack.append((nx, ny))
+                blob_width = max_x - min_x + 1
+                blob_height = max_y - min_y + 1
+                if (
+                    area >= min_area
+                    and blob_width >= int(width * 0.07)
+                    and blob_height >= int(height * 0.018)
+                    and 1.5 <= (blob_width / max(1, blob_height)) <= 4.5
+                ):
+                    centers.append(((min_x + max_x) // 2, (min_y + max_y) // 2))
+        return sorted(centers, key=lambda point: point[1])
+
+    def tap_task_action(self, action_texts: list[str], target: str) -> str:
+        """Tap a pending task button, including buttons below the 758-px UI clip.
+
+        The activity page's pending action labels appear in the same vertical
+        order as its dark pill buttons.  Take the labels from the accessibility
+        text (which is complete) and map the target index to the screenshot
+        button positions.
+        """
+        items = self.list_items()
+        labels = [
+            str(item.get("label", "")).strip()
+            for item in items
+            if str(item.get("label", "")).strip() in set(action_texts)
+        ]
+        if target not in labels:
+            raise RunnerError(f"活动页没有找到待执行任务按钮: {target}")
+        target_items = [
+            item for item in items
+            if str(item.get("label", "")).strip() == target
+            and int(item.get("width", 0)) > 0
+            and int(item.get("height", 0)) > 0
+        ]
+        if target_items:
+            return self.tap(target, using="name")
+        index = labels.index(target)
+        image = self._screenshot_image()
+        centers = self._dark_action_buttons(image)
+        if len(centers) != len(labels):
+            raise RunnerError(
+                "任务按钮识别数量不一致: "
+                f"文字 {len(labels)} 个，截图中深色按钮 {len(centers)} 个；"
+                "请把活动页滚动到任务列表完整可见后重试。"
+            )
+        x, y = centers[index]
+        return self.tap_points(x, y)
+
+    def _blue_text_bands(self, image) -> list[tuple[int, int]]:
+        """Locate blue link text lines in a chat screenshot (lower half safe)."""
+        width, height = image.size
+        pixels = image.load()
+        points: list[tuple[int, int]] = []
+        for y in range(int(height * 0.08), int(height * 0.93)):
+            for x in range(int(width * 0.03), int(width * 0.97)):
+                r, g, b = pixels[x, y]
+                if b > 120 and b - r > 30 and b - g > 15 and g > 70:
+                    points.append((x, y))
+        if not points:
+            return []
+        rows = sorted({y for _x, y in points})
+        bands: list[tuple[int, int]] = []
+        start = previous = rows[0]
+        for yy in rows[1:]:
+            if yy - previous > 6:
+                bands.append((start, previous))
+                start = yy
+            previous = yy
+        bands.append((start, previous))
+
+        centers: list[tuple[int, int]] = []
+        for top, bottom in bands:
+            band_points = [(x, y) for x, y in points if top <= y <= bottom]
+            if len(band_points) < 40:
+                continue
+            xs = [x for x, _y in band_points]
+            if max(xs) - min(xs) < 25:
+                continue
+            centers.append(((min(xs) + max(xs)) // 2, (top + bottom) // 2))
+        return sorted(centers, key=lambda point: point[1])
+
+    def tap_chat_activity_link(self) -> str:
+        """Open the “欢迎参加…点击查看>” card, including below the UI clip."""
+        items = self.list_items()
+        visible = [
+            item
+            for item in items
+            if "欢迎参加" in str(item.get("label", ""))
+            and int(item.get("width", 0)) > 0
+            and int(item.get("height", 0)) > 0
+        ]
+        if visible:
+            return self.tap("欢迎参加", using="contains", x_ratio=0.9, y_ratio=0.5)
+        image = self._screenshot_image()
+        bands = self._blue_text_bands(image)
+        if bands:
+            x, y = bands[-1]
+            return self.tap_points(x, y)
+        if self.scroll_to_text("欢迎参加", direction="down", max_swipes=8, required=False):
+            return self.tap("欢迎参加", using="contains", x_ratio=0.9, y_ratio=0.5)
+        raise RunnerError("聊天页没有找到活动链接；请确认已发送“青春护粮安”。")
+
     def swipe(
         self,
         start_x: int,
@@ -754,59 +931,105 @@ class AndroidClient:
             raise RunnerError(f"滚动后仍没有看到文字: {text}")
         return False
 
+    def _hive_selected(self, items: list[dict[str, Any]], hive_name: str) -> bool:
+        """Whether the publish page header currently shows the selected hive."""
+        return any(
+            item.get("label", "").strip() == hive_name
+            and int(item.get("width", 0)) > 0
+            and int(item.get("height", 0)) > 0
+            and int(item.get("y", 999)) < 200
+            and int(item.get("x", 999)) < 300
+            for item in items
+        )
+
+    @staticmethod
+    def _hive_sheet_markers(items_or_labels: Any) -> bool:
+        labels = [
+            str(item.get("label", "")).strip()
+            if isinstance(item, dict)
+            else str(item).strip()
+            for item in items_or_labels
+        ]
+        return (
+            "加入蜂巢" in labels
+            or "不发布到任何蜂巢" in labels
+            or "选择蜂巢标题" in labels
+        )
+
     def ensure_hive(self, hive_name: str = "社团") -> str:
         """Select the publish destination hive in the Android note composer.
 
-        The first-time hire sheet is a horizontal carousel of hives (宠物 / 生活 /
+        The first-time selector is a horizontal carousel of hives (宠物 / 生活 /
         社团).  After a hive has been joined, the same button opens a vertical
         list whose bottom-half controls are outside the 758-px accessibility
-        viewport.  The tested layout is handled for both variants.
+        viewport.  The tested layout is handled for both variants.  Opening
+        and joining can take longer than one frame, so wait for the sheet to
+        close instead of accepting a zero-bounds label from inside the sheet.
         """
         items = self.list_items()
-        top_hive = [
-            item
-            for item in items
-            if item.get("label", "").strip() == hive_name
-            and int(item.get("y", 999)) < 200
-            and int(item.get("x", 999)) < 300
-        ]
-        if top_hive:
+        if self._hive_selected(items, hive_name):
             return hive_name
 
         self.tap("publishHive", using="id")
-        time.sleep(1.0)
-        sheet_items = self.list_items()
-        labels = [str(item.get("label", "")).strip() for item in sheet_items]
 
-        if "加入蜂巢" in labels:
-            # First-time carousel.  In the verified layout 社团 is the third
-            # card and its "加入并选择" button sits here.
-            self.tap_xy(0.897, 0.890)
-        else:
-            # Hive list.  Count "选择" rows before the target label, then
-            # derive the row's selector button from the verified 36-dp grid.
-            select_count = 0
-            row_index = None
-            for label in labels:
-                if label == "选择":
-                    select_count += 1
-                elif label == hive_name:
-                    row_index = select_count
+        # Wait for the selector sheet to actually be laid out.
+        deadline = time.monotonic() + 8.0
+        labels: list[str] = []
+        while time.monotonic() < deadline:
+            time.sleep(0.6)
+            items = self.list_items()
+            labels = [str(item.get("label", "")).strip() for item in items]
+            if self._hive_sheet_markers(labels):
+                break
+        if not self._hive_sheet_markers(labels):
+            if self._hive_selected(self.list_items(), hive_name):
+                return hive_name
+            raise RunnerError("蜂巢选择器没有打开；请检查当前发布页。")
+
+        for _attempt in range(3):
+            items = self.list_items()
+            labels = [str(item.get("label", "")).strip() for item in items]
+            if not self._hive_sheet_markers(labels):
+                break
+            if "加入蜂巢" in labels:
+                # First-time carousel.  In the verified layout 社团 is the
+                # third card and its "加入并选择" button sits here.
+                time.sleep(0.5)
+                self.tap_xy(0.897, 0.890)
+            else:
+                # Hive list.  Count "选择" rows before the target label, then
+                # derive the row's selector button from the verified 36-dp grid.
+                select_count = 0
+                row_index = None
+                for label in labels:
+                    if label == "选择":
+                        select_count += 1
+                    elif label == hive_name:
+                        row_index = select_count
+                        break
+                if row_index is None:
+                    raise RunnerError(f"蜂巢选择器里没有找到“{hive_name}”")
+                y_ratio = 844.0 / 1348.0 + row_index * (99.0 / 1348.0)
+                self.tap_xy(677.0 / 758.0, y_ratio)
+
+            # Wait for the join/select network call and the sheet dismissal.
+            check_deadline = time.monotonic() + 8.0
+            while time.monotonic() < check_deadline:
+                time.sleep(0.6)
+                verify_items = self.list_items()
+                verify_labels = [
+                    str(item.get("label", "")).strip() for item in verify_items
+                ]
+                if self._hive_selected(verify_items, hive_name) and not self._hive_sheet_markers(verify_labels):
+                    return hive_name
+                if not self._hive_sheet_markers(verify_labels):
                     break
-            if row_index is None:
-                raise RunnerError(f"蜂巢选择器里没有找到“{hive_name}”")
-            y_ratio = 844.0 / 1348.0 + row_index * (99.0 / 1348.0)
-            self.tap_xy(677.0 / 758.0, y_ratio)
-        time.sleep(1.0)
+
         verify_items = self.list_items()
-        if not any(
-            item.get("label", "").strip() == hive_name
-            and int(item.get("y", 999)) < 200
-            and int(item.get("x", 999)) < 300
-            for item in verify_items
-        ):
-            raise RunnerError(f"选择蜂巢“{hive_name}”后没有回到发布页；请检查当前界面。")
-        return hive_name
+        verify_labels = [str(item.get("label", "")).strip() for item in verify_items]
+        if self._hive_selected(verify_items, hive_name) and not self._hive_sheet_markers(verify_labels):
+            return hive_name
+        raise RunnerError(f"选择蜂巢“{hive_name}”后没有回到发布页；请检查当前界面。")
 
     # -- diagnostics -------------------------------------------------------
 

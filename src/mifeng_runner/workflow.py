@@ -190,6 +190,32 @@ class WorkflowRunner:
             hive = str(step.get("hive", "社团"))
             self.log(f"ensure hive {hive}")
             method(hive)
+        elif action == "tap_task_action":
+            method = getattr(self.wda, "tap_task_action", None)
+            if not callable(method):
+                raise RunnerError("当前平台不支持 tap_task_action 步骤")
+            task_id = str(step.get("task_id", "")).strip()
+            target = str(step.get("action_text", "")).strip()
+            if not target and task_id:
+                target = str(self.tasks.get(task_id, {}).get("action_text", "")).strip()
+            target = render_template(target, self.content)
+            action_texts = [
+                str(task.get("action_text", "")).strip()
+                for task in self.tasks.values()
+                if str(task.get("action_text", "")).strip()
+            ]
+            if not target:
+                raise RunnerError("tap_task_action 步骤缺少 task_id 或 action_text")
+            self.log(f"tap task action {target}")
+            method(action_texts, target)
+            time.sleep(self.settle)
+        elif action == "tap_chat_activity_link":
+            method = getattr(self.wda, "tap_chat_activity_link", None)
+            if not callable(method):
+                raise RunnerError("当前平台不支持 tap_chat_activity_link 步骤")
+            self.log("tap chat activity link")
+            method()
+            time.sleep(self.settle)
         elif action == "press_back":
             method = getattr(self.wda, "back", None)
             if not callable(method):
